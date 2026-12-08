@@ -96,15 +96,16 @@ You can use the tool in **two ways**:
 ### Configuring Watchlist
 
 To add products to monitor, edit `products.json`.
-This file is **automatically created if it does not exist**.
+This file is **automatically created if it does not exist** (legacy `id`-based files remain fully supported).
 
-**Example structure:**
+**Example structure (standardized v2):**
 
 ```json
 {
+  "schema_version": 2,
   "products": [
     {
-      "id": 1,
+      "key": "asrock-x870-pro-rs",
       "name": "ASRock X870 Pro RS",
       "monitor": true,
       "notify_on_change": true,
@@ -117,7 +118,7 @@ This file is **automatically created if it does not exist**.
       ]
     },
     {
-      "id": 2,
+      "key": "gembird-cr2032-2szt",
       "name": "Gembird CR2032 (2szt)",
       "shops": [
         {
@@ -131,18 +132,19 @@ This file is **automatically created if it does not exist**.
 ```
 
 Product fields:
+- `key`: stable unique slug identifier (maps directly to `products.product_key` in MySQL, decoupling config from DB auto-increment IDs). If omitted in legacy files, it is derived automatically from `name`.
 - `monitor`: when `false`, the product is skipped and is not scraped. If omitted, it defaults to `true`.
 - `notify_on_change`: when `true`, an eligible price change for this product can trigger an email. If omitted, it defaults to `false`.
-- `notify_on_anomaly`: when `true`, a price change of at least `anomalyThresholdPercent` can trigger an email even if `notify_on_change` is `false`.
+- `notify_on_anomaly`: when `true`, a price change of at least `anomaly_threshold_percent` can trigger an email even if `notify_on_change` is `false`.
 - `shops`: one or more supported shops and their product URLs.
 
-Use `--notify` as the instance-level switch. It is off by default and disables email sending for the entire run. When it is on, products with `notify_on_change: true` are reported normally. A normal change must meet `percentDropThreshold`, and `bEnableAlerts` must be `true`.
+Use `--notify` as the instance-level switch. It is off by default and disables email sending for the entire run. When it is on, products with `notify_on_change: true` are reported normally. A normal change must meet `change_threshold_percent`, and `alerts.enabled` must be `true`.
 
-Extreme price changes are additionally reported for products with `notify_on_anomaly: true` when the absolute percentage change reaches `anomalyThresholdPercent`, even if `notify_on_change` is `false`.
+Extreme price changes are additionally reported for products with `notify_on_anomaly: true` when the absolute percentage change reaches `anomaly_threshold_percent`, even if `notify_on_change` is `false`.
 
 ---
 
-### Configuring MySQL Connection
+### Configuring MySQL Connection & Database Migrations
 
 To configure the connection with the database, edit `mysql_config.json`.
 This file is **automatically created if it does not exist**.
@@ -156,70 +158,76 @@ This file is **automatically created if it does not exist**.
     "database": "easy_price_monitor",
     "user": "easy-price-monitor",
     "password": "",
-    "port": 3306
+    "port": 3306,
+    "charset": "utf8mb4"
   }
 }
 ```
+
+Schema migrations run automatically when using `--handlers mysql`, or you can inspect and run them explicitly (including upgrading legacy databases and config files):
+
+```bash
+python migrate_db.py --status
+python migrate_db.py --dry-run
+python migrate_db.py --sync-products --standardize-config
+```
+
+See [docs/my-sql.md](docs/my-sql.md) for the full ER diagram, composite indexes, anomaly isolation (`v_clean_prices`), and migration details.
 
 ---
 
 ### Configuring Email Alerts
 
 To configure email alerts, edit `easyPrice_monitor_config.json`.
-This file is **automatically created if it does not exist**.
+This file is **automatically created if it does not exist** (legacy v1 `settings: [...]` files remain fully supported and can be upgraded via `python migrate_db.py --standardize-config`).
 
-**Example structure:**
+**Example structure (standardized v2):**
 
 ```json
 {
-  "settings": [
-    {
-      "bUseDelayInterval": true,
-      "interval": [
-        {
-          "minIntervalSeconds": 5,
-          "maxInterval": 20
-        }
-      ],
-      "alerts": {
-        "bEnableAlerts": true,
-        "percentDropThreshold": 3.5,
-        "anomalyThresholdPercent": 90,
-        "ProductIDs": [],
-        "snapshot": {
-          "bEnableSnapshots": true,
-          "outputDir": "snapshots",
-          "captureScreenshot": true,
-          "saveHtmlSnapshot": true,
-          "saveMetadata": true,
-          "screenshotDelivery": "inline",
-          "attachHtmlSnapshot": false,
-          "fullPage": false,
-          "viewportWidth": 1366,
-          "viewportHeight": 900,
-          "timeoutMs": 20000,
-          "waitAfterLoadMs": 1500,
-          "maxSnapshotsToKeep": 100
-        }
-      },
-      "email": {
-        "smtpServer": "smtp.gmail.com",
-        "smtpPort": 587,
-        "user": "source@gmail.com",
-        "password": "your-app-password",
-        "from": "source@gmail.com",
-        "to": ["recipient1@example.com", "recipient2@example.com"]
-      }
+  "schema_version": 2,
+  "delay": {
+    "enabled": true,
+    "min_seconds": 5,
+    "max_seconds": 20
+  },
+  "alerts": {
+    "enabled": true,
+    "change_threshold_percent": 3.5,
+    "anomaly_threshold_percent": 90.0,
+    "product_keys": [],
+    "snapshot": {
+      "enabled": true,
+      "output_dir": "snapshots",
+      "capture_screenshot": true,
+      "save_html_snapshot": true,
+      "save_metadata": true,
+      "screenshot_delivery": "inline",
+      "attach_html_snapshot": false,
+      "full_page": false,
+      "viewport_width": 1366,
+      "viewport_height": 900,
+      "timeout_ms": 20000,
+      "wait_after_load_ms": 1500,
+      "max_snapshots_to_keep": 100
     }
-  ]
+  },
+  "email": {
+    "smtp_server": "smtp.gmail.com",
+    "smtp_port": 587,
+    "user": "source@gmail.com",
+    "password": "your-app-password",
+    "from": "source@gmail.com",
+    "to": ["recipient1@example.com", "recipient2@example.com"]
+  }
 }
 ```
 
 **Notes:**
-- `bEnableAlerts`: Enable or disable email alerts
-- `percentDropThreshold`: Minimum percentage change to trigger an alert (e.g., 3.5 means ±3.5%)
-- `anomalyThresholdPercent`: Minimum absolute percentage change for anomaly alerts (default 90)
-- `ProductIDs`: List of specific product IDs to monitor, or empty array `[]` for all products
+- `alerts.enabled`: Enable or disable email alerts
+- `alerts.change_threshold_percent`: Minimum absolute percentage change to trigger a regular alert (e.g., `3.5` means ±3.5%)
+- `alerts.anomaly_threshold_percent`: Minimum absolute percentage change for anomaly alerts (default `90.0`)
+- `alerts.product_keys`: List of specific `product_key` slugs to monitor, or empty array `[]` for all monitored products (legacy `ProductIDs` still works)
 - `email.to`: Can be a single email address as a string, or an array of multiple recipients
 - **When using both CSV and MySQL handlers**, only one consolidated email will be sent
 - Email alerts require `--notify` for the current run and `notify_on_change: true` (or `notify_on_anomaly: true` for anomalies) on the affected product

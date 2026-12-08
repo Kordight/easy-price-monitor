@@ -20,7 +20,11 @@ def save_price_csv(results):
         results: List of dictionaries containing product, shop, price, date, and product_url
     """
     with open(CSV_FILE, "a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["product", "shop", "price", "date", "product_url"])
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["product", "shop", "price", "date", "product_url"],
+            extrasaction="ignore",
+        )
         # add headers only if file is empty
         if f.tell() == 0:
             writer.writeheader()
