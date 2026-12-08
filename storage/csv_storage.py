@@ -85,8 +85,10 @@ def get_price_changes_csv():
                 "product_name": product_name,
                 "shop_name": shop_name,
                 "price": latest["price"],
+                "previous_price": previous["price"],
                 "currency": "PLN",
                 "timestamp": latest["date"],
+                "previous_timestamp": previous["date"],
                 "price_diff": price_diff,
                 "percent_change": percent_change,
                 "product_url": latest["product_url"]

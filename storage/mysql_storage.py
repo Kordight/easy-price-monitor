@@ -11,9 +11,23 @@ Creates necessary tables automatically and maintains a relational structure with
 Uses product names as the primary identifier (refactored from URL-based lookup)
 for improved flexibility when products have changing URLs.
 """
-import mysql.connector
-from mysql.connector import Error
 from datetime import datetime
+
+try:
+    import mysql.connector
+    from mysql.connector import Error
+except ImportError:  # pragma: no cover - optional when only CSV storage is used
+    mysql = None
+    Error = Exception
+
+
+def _connect_mysql(db_config):
+    if mysql is None:
+        raise ImportError(
+            "mysql-connector-python is required for MySQL storage. "
+            "Install it with: pip install mysql-connector-python"
+        )
+    return mysql.connector.connect(**db_config)
 
 def ensure_tables_exist(cursor):
     """Creates the necessary tables if they do not exist."""
@@ -69,7 +83,7 @@ def save_price_mysql(results, db_config, commit_every=500):
     """
     conn = None
     try:
-        conn = mysql.connector.connect(**db_config)
+        conn = _connect_mysql(db_config)
         cursor = conn.cursor()
 
         ensure_tables_exist(cursor)
@@ -132,7 +146,7 @@ def save_price_mysql(results, db_config, commit_every=500):
         conn.commit()
         print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [INFO] MySQL: Saved {count} price record(s) to database")
 
-    except mysql.connector.Error as e:
+    except Error as e:
         print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [ERROR] MySQL connection error: {e}")
     finally:
         if conn is not None and conn.is_connected():
@@ -156,52 +170,61 @@ def get_price_changes(db_config, product_ids):
     if not product_ids:
         return []
 
-    conn = mysql.connector.connect(**db_config)
+    conn = _connect_mysql(db_config)
     cursor = conn.cursor(dictionary=True)
-
-    placeholders = ",".join(["%s"] * len(product_ids))
-    query = f"""
-        SELECT *
-        FROM (
-            SELECT 
-                pr.product_id,
-                p.name AS product_name,
-                s.name AS shop_name,
-                pd.product_url AS product_url,
-                pr.price,
-                pr.currency,
-                pr.timestamp,
-                pr.price - LAG(pr.price) OVER (
-                    PARTITION BY pr.product_id, pr.shop_id 
-                    ORDER BY pr.timestamp
-                ) AS price_diff,
-                ROUND(
-                (pr.price - LAG(pr.price) OVER (
+    try:
+        placeholders = ",".join(["%s"] * len(product_ids))
+        query = f"""
+            SELECT *
+            FROM (
+                SELECT 
+                    pr.product_id,
+                    p.name AS product_name,
+                    s.name AS shop_name,
+                    pd.product_url AS product_url,
+                    pr.price,
+                    LAG(pr.price) OVER (
                         PARTITION BY pr.product_id, pr.shop_id 
-                        ORDER BY pr.timestamp
-                    )) 
-                / LAG(pr.price) OVER (
+                        ORDER BY pr.timestamp, pr.id
+                    ) AS previous_price,
+                    pr.currency,
+                    pr.timestamp,
+                    LAG(pr.timestamp) OVER (
                         PARTITION BY pr.product_id, pr.shop_id 
-                        ORDER BY pr.timestamp
-                    ) * 100,
-                2
-            ) AS percent_change,
-                ROW_NUMBER() OVER (PARTITION BY pr.product_id, pr.shop_id ORDER BY pr.timestamp DESC) AS rn
-            FROM prices pr
-            JOIN products p ON p.id = pr.product_id
-            JOIN shops s ON s.id = pr.shop_id
-            JOIN product_urls pd ON pd.product_id = pr.product_id AND pd.shop_id = pr.shop_id
-            WHERE pr.product_id IN ({placeholders})
-        ) t
-        WHERE rn = 1
-        ORDER BY timestamp DESC;
+                        ORDER BY pr.timestamp, pr.id
+                    ) AS previous_timestamp,
+                    pr.price - LAG(pr.price) OVER (
+                        PARTITION BY pr.product_id, pr.shop_id 
+                        ORDER BY pr.timestamp, pr.id
+                    ) AS price_diff,
+                    ROUND(
+                    (pr.price - LAG(pr.price) OVER (
+                            PARTITION BY pr.product_id, pr.shop_id 
+                            ORDER BY pr.timestamp, pr.id
+                        )) 
+                    / NULLIF(LAG(pr.price) OVER (
+                            PARTITION BY pr.product_id, pr.shop_id 
+                            ORDER BY pr.timestamp, pr.id
+                        ), 0) * 100,
+                    2
+                ) AS percent_change,
+                    ROW_NUMBER() OVER (PARTITION BY pr.product_id, pr.shop_id ORDER BY pr.timestamp DESC, pr.id DESC) AS rn
+                FROM prices pr
+                JOIN products p ON p.id = pr.product_id
+                JOIN shops s ON s.id = pr.shop_id
+                JOIN product_urls pd ON pd.product_id = pr.product_id AND pd.shop_id = pr.shop_id
+                WHERE pr.product_id IN ({placeholders})
+            ) t
+            WHERE rn = 1
+            ORDER BY timestamp DESC;
 
-    """
+        """
 
-    cursor.execute(query, tuple(product_ids))
-    rows = cursor.fetchall()
-    cursor.close()
-    conn.close()
+        cursor.execute(query, tuple(product_ids))
+        rows = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
 
     latest = {}
     for row in rows:
@@ -220,13 +243,14 @@ def get_all_product_ids(db_config):
     Returns:
         List of product IDs
     """
-    conn = mysql.connector.connect(**db_config)
+    conn = _connect_mysql(db_config)
     cursor = conn.cursor()
-
-    cursor.execute("SELECT id FROM products")
-    rows = cursor.fetchall()
-    cursor.close()
-    conn.close()
+    try:
+        cursor.execute("SELECT id FROM products")
+        rows = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
 
     return [row[0] for row in rows]
 
@@ -241,13 +265,14 @@ def get_shop_id_by_name(db_config, shop_name):
     Returns:
         Shop ID if found, None otherwise
     """
-    conn = mysql.connector.connect(**db_config)
+    conn = _connect_mysql(db_config)
     cursor = conn.cursor()
-
-    cursor.execute("SELECT id FROM shops WHERE name = %s", (shop_name,))
-    row = cursor.fetchone()
-    cursor.close()
-    conn.close()
+    try:
+        cursor.execute("SELECT id FROM shops WHERE name = %s", (shop_name,))
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
 
     return row[0] if row else None
 
@@ -263,16 +288,18 @@ def get_product_url_by_id(db_config, product_id, shop_id):
     Returns:
         Product URL if found, None otherwise
     """
-    conn = mysql.connector.connect(**db_config)
+    conn = _connect_mysql(db_config)
     cursor = conn.cursor()
-    cursor.execute("""
-        SELECT product_url 
-        FROM product_urls 
-        WHERE product_id = %s AND shop_id = %s
-    """, (product_id, shop_id))
-    row = cursor.fetchone()
-    cursor.close()
-    conn.close()
+    try:
+        cursor.execute("""
+            SELECT product_url 
+            FROM product_urls 
+            WHERE product_id = %s AND shop_id = %s
+        """, (product_id, shop_id))
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
     return row[0] if row else None
 
 def get_product_id_by_name(db_config, product_name):
@@ -289,14 +316,16 @@ def get_product_id_by_name(db_config, product_name):
     Returns:
         Product ID if found, None otherwise
     """
-    conn = mysql.connector.connect(**db_config)
+    conn = _connect_mysql(db_config)
     cursor = conn.cursor()
-    cursor.execute("""
-        SELECT id
-        FROM products
-        WHERE name = %s
-    """, (product_name,))
-    row = cursor.fetchone()
-    cursor.close()
-    conn.close()
+    try:
+        cursor.execute("""
+            SELECT id
+            FROM products
+            WHERE name = %s
+        """, (product_name,))
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
     return row[0] if row else None

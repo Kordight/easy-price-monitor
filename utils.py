@@ -113,7 +113,22 @@ DEFAULT_APP_CONFIG = {
                 "bEnableAlerts": True,
                 "percentDropThreshold": 3.5,
                 "anomalyThresholdPercent": 90,
-                "ProductIDs": []  # empty list means all products
+                "ProductIDs": [],  # empty list means all products
+                "snapshot": {
+                    "bEnableSnapshots": True,
+                    "outputDir": "snapshots",
+                    "captureScreenshot": True,
+                    "saveHtmlSnapshot": True,
+                    "saveMetadata": True,
+                    "screenshotDelivery": "inline",  # "inline", "attachment", or "both"
+                    "attachHtmlSnapshot": False,
+                    "fullPage": False,
+                    "viewportWidth": 1366,
+                    "viewportHeight": 900,
+                    "timeoutMs": 20000,
+                    "waitAfterLoadMs": 1500,
+                    "maxSnapshotsToKeep": 100
+                }
             },
             "email": {
                 "smtpServer": "smtp.gmail.com",

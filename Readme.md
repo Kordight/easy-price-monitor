@@ -19,6 +19,7 @@ The tool stores price history in CSV and/or MySQL. It can also generate a price-
 - **MySQL support**
 - Lightweight
 - **Built-in email alerting system for both MySQL and CSV**
+- **Anomaly detection with automatic page snapshots, screenshots, and diagnostics**
 - **Support for multiple email recipients**
 - **Automatic alert consolidation when using multiple handlers**
 - Enable or disable monitoring for individual products
@@ -183,7 +184,23 @@ This file is **automatically created if it does not exist**.
       "alerts": {
         "bEnableAlerts": true,
         "percentDropThreshold": 3.5,
-        "ProductIDs": []
+        "anomalyThresholdPercent": 90,
+        "ProductIDs": [],
+        "snapshot": {
+          "bEnableSnapshots": true,
+          "outputDir": "snapshots",
+          "captureScreenshot": true,
+          "saveHtmlSnapshot": true,
+          "saveMetadata": true,
+          "screenshotDelivery": "inline",
+          "attachHtmlSnapshot": false,
+          "fullPage": false,
+          "viewportWidth": 1366,
+          "viewportHeight": 900,
+          "timeoutMs": 20000,
+          "waitAfterLoadMs": 1500,
+          "maxSnapshotsToKeep": 100
+        }
       },
       "email": {
         "smtpServer": "smtp.gmail.com",
@@ -205,10 +222,41 @@ This file is **automatically created if it does not exist**.
 - `ProductIDs`: List of specific product IDs to monitor, or empty array `[]` for all products
 - `email.to`: Can be a single email address as a string, or an array of multiple recipients
 - **When using both CSV and MySQL handlers**, only one consolidated email will be sent
-- Email alerts require `--notify` for the current run and `notify_on_change: true` on the affected product
+- Email alerts require `--notify` for the current run and `notify_on_change: true` (or `notify_on_anomaly: true` for anomalies) on the affected product
 - The threshold applies to both price increases and decreases; the absolute percentage change must meet or exceed the configured value
 
-The `save_prices.sh` script runs the monitor with `--handlers mysql csv`. It uses its own directory as the project directory by default; set `PROJECT_DIR` when launching it from another location. The script does not pass `--notify`, so scheduled runs do not send email alerts unless the script is updated to include `--notify`.
+#### Anomaly Snapshots & Screenshots
+
+When an anomaly is detected (`notify_on_anomaly: true` and `abs(percent_change) >= anomalyThresholdPercent`), Easy Price Monitor captures a forensic snapshot of the page and enriches the email alert with:
+- Distinct anomaly subject (`⚠️ ANOMALY ALERT`) and highlighted card with previous vs. current price
+- Heuristic diagnostic signals (redirects, HTTP status, raw parsed price text, installment/out-of-stock/anti-bot indicators)
+- Visual page screenshot (PNG) embedded inline in the email and/or attached as a file
+- Local forensic archive in `snapshots/` (`.png`, raw `.html`, and `.json` metadata)
+
+Snapshot options under `alerts.snapshot`:
+- `bEnableSnapshots`: Enable or disable snapshot capture on anomalies (default `true`)
+- `outputDir`: Directory where snapshots are saved locally (default `"snapshots"`)
+- `captureScreenshot`: Capture a PNG screenshot using headless Chromium (default `true`)
+- `saveHtmlSnapshot`: Save the scraped/rendered HTML page locally (default `true`)
+- `saveMetadata`: Save structured anomaly diagnostics to `.json` (default `true`)
+- `screenshotDelivery`: How to include the screenshot in the email:
+  - `"inline"` *(default)* — embeds the screenshot directly in the HTML email body (CID)
+  - `"attachment"` — sends the screenshot as a standard email attachment
+  - `"both"` — embeds the screenshot inline AND attaches it as a downloadable file
+- `attachHtmlSnapshot`: Also attach the saved `.html` snapshot file to the email (default `false`)
+- `fullPage`: Capture full scrolling page (`true`) or above-the-fold viewport (`false`, default)
+- `viewportWidth` / `viewportHeight`: Browser viewport dimensions (default `1366` × `900`)
+- `timeoutMs` / `waitAfterLoadMs`: Navigation timeout and settle delay in milliseconds
+- `maxSnapshotsToKeep`: Automatic retention limit for local snapshot groups (default `100`)
+
+**Browser setup for screenshots:**
+```bash
+pip install -r requirements.txt
+playwright install chromium
+```
+If Playwright's bundled Chromium is not installed, Easy Price Monitor automatically falls back to a system `google-chrome`/`chromium` binary if available, and falls back to rendering the scraper's captured HTML when live navigation is blocked by anti-bot protection. If no headless browser is available, email alerts are still sent without failing.
+
+The `save_prices.sh` script runs the monitor with `--handlers mysql csv --notify`. It uses its own directory as the project directory by default; set `PROJECT_DIR` when launching it from another location. Remove `--notify` from `save_prices.sh` if you want scheduled runs without email alerts.
 
 ---
 
