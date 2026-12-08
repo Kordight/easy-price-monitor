@@ -20,3 +20,9 @@ CORE_HANDLERS = {
     "mediaexpert": mediaexpert.get_price_mediaexpert,
     # Can add more shops here
 }
+
+CONTEXT_HANDLERS = {
+    "x-kom": xkom.scrape_price_xkom,
+    "mediaexpert": mediaexpert.scrape_price_mediaexpert,
+    # Can add more shops here
+}
