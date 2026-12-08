@@ -138,3 +138,19 @@ ORDER BY pr.timestamp;
 ---
 
 This configuration can be easily extended to include more products or shops. Adjust the `rawSql` query or the `product_id` list to monitor additional items.
+
+### Recommended Anomaly-Free Query (`v_clean_prices`)
+
+After running database migrations (`python migrate_db.py`), you can query the built-in `v_clean_prices` view (filtering by stable `product_key` or `product_id`) so detected scraping anomalies (`is_anomaly = 1`) never distort your Grafana charts or `min()` calculations:
+
+```mysql
+SELECT
+  UNIX_TIMESTAMP(timestamp) AS time_sec,
+  price AS value,
+  CONCAT(SUBSTRING_INDEX(product_name, ' ', 5), ' - ', shop_name) AS metric
+FROM v_clean_prices
+WHERE $__timeFilter(timestamp)
+  AND product_key IN ('asrock-x870-pro-rs', 'sony-playstation-5-pro')
+ORDER BY timestamp;
+```
+
